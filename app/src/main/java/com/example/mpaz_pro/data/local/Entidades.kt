@@ -1,20 +1,16 @@
 package com.example.mpaz_pro.data.local
 
-import androidx.room.Entity
-import androidx.room.PrimaryKey
-
-@Entity(tableName = "usuarios")
 data class UsuarioEntity(
-    @PrimaryKey val nombreUsuario: String,
-    val clave: String,
+    val nombreUsuario: String,
+    val clave: String = "",
     val nombreCompleto: String,
     val rol: String,
+    val curso: String = "2° Básico A",
     val fotoPerfilUri: String? = null
 )
 
-@Entity(tableName = "objetivos")
 data class ObjetivoEntity(
-    @PrimaryKey val id: String,
+    val id: String,
     val idAsignatura: String,
     val nombreAsignatura: String,
     val codigo: String,
@@ -25,25 +21,25 @@ data class ObjetivoEntity(
     val indiceCorrecto: Int,
     val estado: String = "AUTORIZADO",
     val asignadoAlCurso: Boolean = true,
-    val intentosMaximos: Int = 2
+    val intentosMaximos: Int = 3
 )
 
-@Entity(tableName = "informes")
 data class InformeEntity(
-    @PrimaryKey val id: String,
+    val id: String,
     val idEstudiante: String,
     val nombreEstudiante: String,
     val curso: String = "2° Básico A",
+    val idAsignatura: String = "lenguaje",
     val asignatura: String,
     val porcentajeLogro: Int,
     val desafiosCompletados: Int,
+    val estrellas: Int = 0,
     val observacionDocente: String,
     val fecha: String
 )
 
-@Entity(tableName = "notas")
 data class NotaEntity(
-    @PrimaryKey val id: String,
+    val id: String,
     val idEstudiante: String,
     val nombreEstudiante: String,
     val curso: String = "2° Básico A",

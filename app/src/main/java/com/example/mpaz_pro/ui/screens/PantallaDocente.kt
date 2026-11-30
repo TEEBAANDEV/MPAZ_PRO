@@ -1,12 +1,17 @@
 package com.example.mpaz_pro.ui.screens
 
 import android.content.Intent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Add
@@ -16,9 +21,11 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.mpaz_pro.data.local.InformeEntity
 import com.example.mpaz_pro.data.local.NotaEntity
@@ -35,8 +43,12 @@ import com.example.mpaz_pro.ui.components.AppDrawer
 import com.example.mpaz_pro.ui.components.AvatarConLapizPerfil
 import com.example.mpaz_pro.ui.components.BarraSuperiorMpaz
 import com.example.mpaz_pro.ui.components.ElementoNavegacionInferior
+import com.example.mpaz_pro.ui.theme.ColoresAsignatura
 import com.example.mpaz_pro.viewmodel.MpazViewModel
+import kotlinx.coroutines.launch
+import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PantallaDocente(
     viewModel: MpazViewModel,
@@ -48,19 +60,25 @@ fun PantallaDocente(
     val objetivos by viewModel.todosLosObjetivos.collectAsState()
     val informes by viewModel.informes.collectAsState()
     val notas by viewModel.todasLasNotas.collectAsState()
+    val estudiantes by viewModel.estudiantes.collectAsState()
+    val sincronizando by viewModel.estaSincronizando.collectAsState()
+    val mensajeEstado by viewModel.mensajeEstado.collectAsState()
+
+    val nombreDocente = usuarioActual?.nombreCompleto ?: "Prof. Mario Silva"
 
     var pestañaSeleccionada by remember { mutableStateOf(0) }
     var asignaturaFiltroNotas by remember { mutableStateOf("todas") }
     var informeParaEditar by remember { mutableStateOf<InformeEntity?>(null) }
     var mostrarDialogoNota by remember { mutableStateOf(false) }
+    var mostrarDialogoPropuestaOa by remember { mutableStateOf(false) }
     var notaParaEliminar by remember { mutableStateOf<NotaEntity?>(null) }
 
     val asignaturas = listOf(
         "todas" to "Todas",
-        "lenguaje" to "Lenguaje",
+        "lenguaje" to "Lenguaje y Comunicación",
         "matematica" to "Matemática",
-        "ciencias" to "Ciencias",
-        "historia" to "Historia"
+        "ciencias" to "Ciencias Naturales",
+        "historia" to "Historia y Geografía"
     )
 
     val pantallaActual = when (pestañaSeleccionada) {
@@ -81,7 +99,7 @@ fun PantallaDocente(
 
     AppDrawer(
         pantallaActual = pantallaActual,
-        nombreUsuario = usuarioActual?.nombreCompleto ?: "Prof. Mario Silva",
+        nombreUsuario = nombreDocente,
         rolUsuario = "Docente 2° Básico",
         fotoPerfilUri = usuarioActual?.fotoPerfilUri,
         onPantallaSeleccionada = { seccion ->
@@ -98,7 +116,7 @@ fun PantallaDocente(
             topBar = {
                 BarraSuperiorMpaz(
                     titulo = "Docente 2° Básico",
-                    subtitulo = "$pantallaActual • Prof. Mario Silva",
+                    subtitulo = "$pantallaActual • $nombreDocente",
                     alAbrirMenu = { abrirMenu() },
                     alCerrarSesion = alCerrarSesion
                 )
@@ -114,22 +132,53 @@ fun PantallaDocente(
                     },
                     elementos = elementosDocente,
                     alSeleccionarElemento = { id ->
-                        when (id) {
-                            "inicio" -> pestañaSeleccionada = 0
-                            "modulos" -> pestañaSeleccionada = 1
-                            "notas" -> pestañaSeleccionada = 2
-                            "informes" -> pestañaSeleccionada = 3
-                            "perfil" -> pestañaSeleccionada = 4
+                        pestañaSeleccionada = when (id) {
+                            "inicio" -> 0
+                            "modulos" -> 1
+                            "notas" -> 2
+                            "informes" -> 3
+                            else -> 4
                         }
                     }
                 )
             }
         ) { padding ->
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
             ) {
+                if (sincronizando) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+
+                mensajeEstado?.let { msg ->
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(msg, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { viewModel.limpiarMensajeEstado() }) {
+                                Text("OK")
+                            }
+                        }
+                    }
+                }
+
+                PullToRefreshBox(
+                    isRefreshing = sincronizando,
+                    onRefresh = { viewModel.sincronizarDatosSegunRol("DOCENTE", usuarioActual?.nombreUsuario) },
+                    modifier = Modifier.fillMaxSize()
+                ) {
                 when (pestañaSeleccionada) {
                     0 -> {
                         LazyColumn(
@@ -143,25 +192,34 @@ fun PantallaDocente(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(modifier = Modifier.padding(16.dp)) {
-                                        Text(
-                                            text = "Escuela Escritora Marcela Paz",
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                        Text(
-                                            text = "2° Básico A • Aula Didáctica Integrada",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Escuela Escritora Marcela Paz",
+                                                    style = MaterialTheme.typography.titleLarge,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Text(
+                                                    text = "2° Básico A • Sincronizado en línea",
+                                                    style = MaterialTheme.typography.bodyMedium
+                                                )
+                                            }
+                                            IconButton(onClick = { viewModel.sincronizarDatosSegunRol("DOCENTE", usuarioActual?.nombreUsuario) }) {
+                                                Icon(Icons.Default.Refresh, contentDescription = "Actualizar")
+                                            }
+                                        }
                                         Spacer(modifier = Modifier.height(10.dp))
                                         Text(
-                                            text = "Total de objetivos curriculares activos: ${objetivos.count { it.asignadoAlCurso }}",
+                                            text = "Misiones activas en aula: ${objetivos.count { it.asignadoAlCurso && it.estado == "AUTORIZADO" }}",
                                             style = MaterialTheme.typography.bodySmall,
                                             fontWeight = FontWeight.SemiBold
                                         )
                                         Text(
-                                            text = "Evaluaciones registradas: ${notas.size}",
+                                            text = "Calificaciones registradas: ${notas.size} • Estudiantes: ${estudiantes.size}",
                                             style = MaterialTheme.typography.bodySmall,
                                             fontWeight = FontWeight.SemiBold
                                         )
@@ -170,23 +228,18 @@ fun PantallaDocente(
                             }
 
                             item {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "Resumen por Asignatura",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Text("Resumen por Asignatura", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             }
 
-                            items(listOf("lenguaje" to "Lenguaje y Comunicación", "matematica" to "Matemática", "ciencias" to "Ciencias Naturales", "historia" to "Historia y Geografía")) { (id, nombre) ->
-                                val estiloAsig = com.example.mpaz_pro.ui.theme.ColoresAsignatura.obtenerEstilo(id)
-                                val cantActivos = objetivos.count { it.idAsignatura == id && it.asignadoAlCurso }
+                            items(asignaturas.filter { it.first != "todas" }) { (id, nombre) ->
+                                val estiloAsig = ColoresAsignatura.obtenerEstilo(id)
+                                val cantActivos = objetivos.count { it.idAsignatura == id && it.asignadoAlCurso && it.estado == "AUTORIZADO" }
                                 val notasAsig = notas.filter { it.idAsignatura == id }
                                 val promAsig = if (notasAsig.isNotEmpty()) notasAsig.map { it.calificacion }.average() else 0.0
 
                                 Card(
                                     shape = RoundedCornerShape(12.dp),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, estiloAsig.colorBorde),
+                                    border = BorderStroke(1.dp, estiloAsig.colorBorde),
                                     colors = CardDefaults.cardColors(containerColor = estiloAsig.colorFondo),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -199,10 +252,10 @@ fun PantallaDocente(
                                             Row(verticalAlignment = Alignment.CenterVertically) {
                                                 Text(estiloAsig.emoji)
                                                 Spacer(modifier = Modifier.width(6.dp))
-                                                Text(text = nombre, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = estiloAsig.colorPrincipal)
+                                                Text(nombre, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = estiloAsig.colorPrincipal)
                                             }
                                             Spacer(modifier = Modifier.height(2.dp))
-                                            Text(text = "$cantActivos objetivos habilitados en aula", style = MaterialTheme.typography.bodySmall)
+                                            Text("$cantActivos misiones activas en aula", style = MaterialTheme.typography.bodySmall)
                                         }
                                         SuggestionChip(
                                             onClick = {
@@ -211,7 +264,7 @@ fun PantallaDocente(
                                             },
                                             label = {
                                                 Text(
-                                                    text = if (notasAsig.isNotEmpty()) "Prom: ${String.format(java.util.Locale.US, "%.1f", promAsig)}" else "Ver notas",
+                                                    text = if (notasAsig.isNotEmpty()) "Prom: ${String.format(Locale.US, "%.1f", promAsig)}" else "Ver notas",
                                                     fontWeight = FontWeight.Bold,
                                                     color = estiloAsig.colorPrincipal
                                                 )
@@ -229,22 +282,39 @@ fun PantallaDocente(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             item {
-                                Text(
-                                    text = "Gestión de Objetivos de Aprendizaje",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "Active o desactive las misiones disponibles para el estudiante",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Módulos y Objetivos del Curso", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = "Activa misiones autorizadas o propón nuevos objetivos a UTP",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Button(
+                                        onClick = {
+                                            viewModel.prepararNuevoObjetivo(creadoPorDocente = true)
+                                            mostrarDialogoPropuestaOa = true
+                                        }
+                                    ) {
+                                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Proponer OA")
+                                    }
+                                }
                             }
                             items(objetivos, key = { it.id }) { obj ->
-                                val estiloObj = com.example.mpaz_pro.ui.theme.ColoresAsignatura.obtenerEstilo(obj.idAsignatura)
+                                val estiloObj = ColoresAsignatura.obtenerEstilo(obj.idAsignatura)
+                                val estaAutorizado = obj.estado == "AUTORIZADO"
+
                                 Card(
                                     shape = RoundedCornerShape(12.dp),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, estiloObj.colorBorde),
+                                    border = BorderStroke(1.dp, estiloObj.colorBorde),
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -257,18 +327,23 @@ fun PantallaDocente(
                                             Row(verticalAlignment = Alignment.CenterVertically) {
                                                 Text(estiloObj.emoji)
                                                 Spacer(modifier = Modifier.width(6.dp))
-                                                Text(text = obj.codigo, fontWeight = FontWeight.Bold, color = estiloObj.colorPrincipal)
+                                                Text(obj.codigo, fontWeight = FontWeight.Bold, color = estiloObj.colorPrincipal)
                                                 Spacer(modifier = Modifier.width(6.dp))
-                                                Text(text = obj.titulo, style = MaterialTheme.typography.titleSmall)
+                                                Text(obj.titulo, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                             }
                                             Spacer(modifier = Modifier.height(2.dp))
-                                            Text(text = obj.nombreAsignatura, style = MaterialTheme.typography.bodySmall, color = estiloObj.colorPrincipal)
+                                            Text(
+                                                text = if (estaAutorizado) "${obj.nombreAsignatura} • Autorizado UTP" else "${obj.nombreAsignatura} • En revisión UTP",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = if (estaAutorizado) estiloObj.colorPrincipal else MaterialTheme.colorScheme.error
+                                            )
                                             Spacer(modifier = Modifier.height(4.dp))
-                                            Text(text = obj.descripcion, style = MaterialTheme.typography.bodyMedium)
+                                            Text(obj.descripcion, style = MaterialTheme.typography.bodyMedium)
                                         }
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Switch(
-                                            checked = obj.asignadoAlCurso,
+                                            checked = obj.asignadoAlCurso && estaAutorizado,
+                                            enabled = estaAutorizado,
                                             onCheckedChange = { activado ->
                                                 viewModel.alternarAsignacionObjetivo(obj.id, activado)
                                             }
@@ -280,213 +355,214 @@ fun PantallaDocente(
                     }
 
                     2 -> {
-                        val notasFiltradas = if (asignaturaFiltroNotas == "todas") {
-                            notas
-                        } else {
-                            notas.filter { it.idAsignatura == asignaturaFiltroNotas }
+                        val scopePagerDocente = rememberCoroutineScope()
+                        val pagerNotasDocente = rememberPagerState(
+                            initialPage = asignaturas.indexOfFirst { it.first == asignaturaFiltroNotas }.coerceAtLeast(0),
+                            pageCount = { asignaturas.size }
+                        )
+
+                        LaunchedEffect(pagerNotasDocente.currentPage) {
+                            asignaturaFiltroNotas = asignaturas[pagerNotasDocente.currentPage].first
+                        }
+                        LaunchedEffect(asignaturaFiltroNotas) {
+                            val idxDestino = asignaturas.indexOfFirst { it.first == asignaturaFiltroNotas }.coerceAtLeast(0)
+                            if (pagerNotasDocente.currentPage != idxDestino && !pagerNotasDocente.isScrollInProgress) {
+                                pagerNotasDocente.animateScrollToPage(idxDestino)
+                            }
                         }
 
+                        val notasFiltradas = if (asignaturaFiltroNotas == "todas") notas else notas.filter { it.idAsignatura == asignaturaFiltroNotas }
                         val promedio = if (notasFiltradas.isNotEmpty()) notasFiltradas.map { it.calificacion }.average() else 0.0
                         val aprobados = notasFiltradas.count { it.calificacion >= 4.0 }
                         val porcentajeAprobacion = if (notasFiltradas.isNotEmpty()) (aprobados * 100) / notasFiltradas.size else 0
 
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize().padding(16.dp),
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            item {
-                                Card(
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(modifier = Modifier.padding(16.dp)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Column {
-                                                Text(
-                                                    text = "Libro de Calificaciones",
-                                                    style = MaterialTheme.typography.titleLarge,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                                Text(
-                                                    text = "2° Básico A • Decreto 67 Mineduc",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                                                )
-                                            }
-                                            Button(
-                                                onClick = {
-                                                    val asigId = if (asignaturaFiltroNotas == "todas") "lenguaje" else asignaturaFiltroNotas
-                                                    val asigNombre = asignaturas.firstOrNull { it.first == asigId }?.second ?: "Lenguaje y Comunicación"
-                                                    viewModel.prepararNuevaNota(idAsignatura = asigId, nombreAsignatura = asigNombre)
-                                                    mostrarDialogoNota = true
-                                                }
-                                            ) {
-                                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Nueva Nota")
-                                            }
-                                        }
-
-                                        Spacer(modifier = Modifier.height(12.dp))
-                                        HorizontalDivider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f))
-                                        Spacer(modifier = Modifier.height(10.dp))
-
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                Text("Evaluaciones", style = MaterialTheme.typography.labelSmall)
-                                                Text("${notasFiltradas.size}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                            }
-                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                Text("Promedio", style = MaterialTheme.typography.labelSmall)
-                                                Text(
-                                                    text = String.format(java.util.Locale.US, "%.1f", promedio),
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (promedio >= 4.0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                                                )
-                                            }
-                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                Text("Aprobación", style = MaterialTheme.typography.labelSmall)
-                                                Text("$porcentajeAprobacion%", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            item {
-                                ScrollableTabRow(
-                                    selectedTabIndex = asignaturas.indexOfFirst { it.first == asignaturaFiltroNotas }.coerceAtLeast(0),
-                                    edgePadding = 0.dp
-                                ) {
-                                    asignaturas.forEach { (id, nombre) ->
-                                        Tab(
-                                            selected = asignaturaFiltroNotas == id,
-                                            onClick = { asignaturaFiltroNotas = id },
-                                            text = { Text(nombre, fontWeight = FontWeight.SemiBold) }
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (notasFiltradas.isEmpty()) {
-                                item {
-                                    Card(modifier = Modifier.fillMaxWidth()) {
-                                        Box(modifier = Modifier.padding(24.dp), contentAlignment = Alignment.Center) {
-                                            Text("No hay calificaciones registradas en esta asignatura.", style = MaterialTheme.typography.bodyMedium)
-                                        }
-                                    }
-                                }
-                            } else {
-                                items(notasFiltradas, key = { it.id }) { nota ->
-                                    val estiloNota = com.example.mpaz_pro.ui.theme.ColoresAsignatura.obtenerEstilo(nota.idAsignatura)
-                                    val colorNota = when {
-                                        nota.calificacion >= 6.0 -> Color(0xFF16A34A)
-                                        nota.calificacion >= 5.0 -> Color(0xFF2563EB)
-                                        nota.calificacion >= 4.0 -> Color(0xFFD97706)
-                                        else -> Color(0xFFDC2626)
-                                    }
-
-                                    Card(
-                                        shape = RoundedCornerShape(12.dp),
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, estiloNota.colorBorde),
-                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
-                                        modifier = Modifier.fillMaxWidth()
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Column(modifier = Modifier.padding(16.dp)) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Text(estiloNota.emoji)
-                                                    Spacer(modifier = Modifier.width(6.dp))
-                                                    Text(
-                                                        text = nota.nombreAsignatura,
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        color = estiloNota.colorPrincipal,
-                                                        fontWeight = FontWeight.Bold
-                                                    )
-                                                }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("Libro de Calificaciones", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                            Text("2° Básico A • Decreto 67 Mineduc", style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Button(
+                                            onClick = {
+                                                val asigId = if (asignaturaFiltroNotas == "todas") "lenguaje" else asignaturaFiltroNotas
+                                                val asigNombre = asignaturas.firstOrNull { it.first == asigId }?.second ?: "Lenguaje y Comunicación"
+                                                viewModel.prepararNuevaNota(idAsignatura = asigId, nombreAsignatura = asigNombre)
+                                                mostrarDialogoNota = true
+                                            }
+                                        ) {
+                                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Nueva Nota")
+                                        }
+                                    }
 
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    HorizontalDivider()
+                                    Spacer(modifier = Modifier.height(10.dp))
+
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text("Evaluaciones", style = MaterialTheme.typography.labelSmall)
+                                            Text("${notasFiltradas.size}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        }
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text("Promedio", style = MaterialTheme.typography.labelSmall)
+                                            Text(String.format(Locale.US, "%.1f", promedio), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        }
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text("Aprobación", style = MaterialTheme.typography.labelSmall)
+                                            Text("$porcentajeAprobacion%", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+
+                            ScrollableTabRow(
+                                selectedTabIndex = pagerNotasDocente.currentPage,
+                                edgePadding = 8.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                            ) {
+                                asignaturas.forEachIndexed { idx, (id, nombre) ->
+                                    val etiquetaCorta = when (id) {
+                                        "ciencias" -> "Ciencias"
+                                        else -> nombre.substringBefore(" y ")
+                                    }
+                                    Tab(
+                                        selected = pagerNotasDocente.currentPage == idx,
+                                        onClick = {
+                                            asignaturaFiltroNotas = id
+                                            scopePagerDocente.launch { pagerNotasDocente.animateScrollToPage(idx) }
+                                        },
+                                        text = { Text(etiquetaCorta, fontWeight = FontWeight.SemiBold) }
+                                    )
+                                }
+                            }
+
+                            HorizontalPager(
+                                state = pagerNotasDocente,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                            ) { paginaIdx ->
+                                val idAsigPagina = asignaturas[paginaIdx].first
+                                val notasPagina = if (idAsigPagina == "todas") notas else notas.filter { it.idAsignatura == idAsigPagina }
+
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(bottom = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    if (notasPagina.isEmpty()) {
+                                        item {
+                                            Card(modifier = Modifier.fillMaxWidth()) {
                                                 Box(
                                                     modifier = Modifier
-                                                        .clip(RoundedCornerShape(8.dp))
-                                                        .background(colorNota.copy(alpha = 0.15f))
-                                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                                        .fillMaxWidth()
+                                                        .padding(24.dp),
+                                                    contentAlignment = Alignment.Center
                                                 ) {
                                                     Text(
-                                                        text = String.format(java.util.Locale.US, "%.1f", nota.calificacion),
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = colorNota,
-                                                        style = MaterialTheme.typography.titleMedium
+                                                        text = "Aún no hay calificaciones en esta asignatura. ¡Toca 'Nueva Nota' o desliza hacia los lados!",
+                                                        textAlign = TextAlign.Center
                                                     )
                                                 }
                                             }
+                                        }
+                                    } else {
+                                        items(notasPagina, key = { it.id }) { nota ->
+                                            val estiloNota = ColoresAsignatura.obtenerEstilo(nota.idAsignatura)
+                                            val colorNota = when {
+                                                nota.calificacion >= 6.0 -> Color(0xFF16A34A)
+                                                nota.calificacion >= 5.0 -> Color(0xFF2563EB)
+                                                nota.calificacion >= 4.0 -> Color(0xFFD97706)
+                                                else -> Color(0xFFDC2626)
+                                            }
 
-                                            Spacer(modifier = Modifier.height(6.dp))
-                                            Text(text = nota.tituloEvaluacion, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                            Text(text = "Alumno: ${nota.nombreEstudiante} • Fecha: ${nota.fecha}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-                                            Spacer(modifier = Modifier.height(8.dp))
-                                            Text(
-                                                text = "Retroalimentación: ${nota.retroalimentacion}",
-                                                style = MaterialTheme.typography.bodyMedium
-                                            )
-
-                                            Spacer(modifier = Modifier.height(10.dp))
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.End
+                                            Card(
+                                                shape = RoundedCornerShape(12.dp),
+                                                border = BorderStroke(1.dp, estiloNota.colorBorde),
+                                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
+                                                modifier = Modifier.fillMaxWidth()
                                             ) {
-                                                OutlinedButton(
-                                                    onClick = {
-                                                        viewModel.prepararEdicionNota(nota)
-                                                        mostrarDialogoNota = true
-                                                    },
-                                                    modifier = Modifier.padding(end = 8.dp)
-                                                ) {
-                                                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                    Text("Editar")
-                                                }
-
-                                                OutlinedButton(
-                                                    onClick = {
-                                                        val textoCompartir = """
-                                                            ESCUELA MARCELA PAZ - CALIFICACIÓN 2° BÁSICO
-                                                            Estudiante: ${nota.nombreEstudiante} (${nota.curso})
-                                                            Asignatura: ${nota.nombreAsignatura}
-                                                            Evaluación: ${nota.tituloEvaluacion}
-                                                            Nota: ${String.format(java.util.Locale.US, "%.1f", nota.calificacion)}
-                                                            Retroalimentación: ${nota.retroalimentacion}
-                                                            Fecha: ${nota.fecha}
-                                                        """.trimIndent()
-                                                        val intent = Intent().apply {
-                                                            action = Intent.ACTION_SEND
-                                                            putExtra(Intent.EXTRA_TEXT, textoCompartir)
-                                                            type = "text/plain"
+                                                Column(modifier = Modifier.padding(16.dp)) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text("${estiloNota.emoji} ${nota.nombreAsignatura}", style = MaterialTheme.typography.labelMedium, color = estiloNota.colorPrincipal, fontWeight = FontWeight.Bold)
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .clip(RoundedCornerShape(8.dp))
+                                                                .background(colorNota.copy(alpha = 0.15f))
+                                                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                                        ) {
+                                                            Text(String.format(Locale.US, "%.1f", nota.calificacion), fontWeight = FontWeight.Bold, color = colorNota, style = MaterialTheme.typography.titleMedium)
                                                         }
-                                                        contexto.startActivity(Intent.createChooser(intent, "Compartir Calificación"))
-                                                    },
-                                                    modifier = Modifier.padding(end = 8.dp)
-                                                ) {
-                                                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                    Text("Compartir")
-                                                }
+                                                    }
 
-                                                IconButton(onClick = { notaParaEliminar = nota }) {
-                                                    Icon(Icons.Default.Delete, contentDescription = "Eliminar", tint = MaterialTheme.colorScheme.error)
+                                                    Spacer(modifier = Modifier.height(6.dp))
+                                                    Text(nota.tituloEvaluacion, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                                    Text("Estudiante: ${nota.nombreEstudiante} • ${nota.fecha}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    Spacer(modifier = Modifier.height(6.dp))
+                                                    Text("Retroalimentación: ${nota.retroalimentacion}", style = MaterialTheme.typography.bodyMedium)
+
+                                                    Spacer(modifier = Modifier.height(10.dp))
+                                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                                        OutlinedButton(
+                                                            onClick = {
+                                                                viewModel.prepararEdicionNota(nota)
+                                                                mostrarDialogoNota = true
+                                                            },
+                                                            modifier = Modifier.padding(end = 8.dp)
+                                                        ) {
+                                                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                            Spacer(modifier = Modifier.width(4.dp))
+                                                            Text("Editar")
+                                                        }
+                                                        OutlinedButton(
+                                                            onClick = {
+                                                                val textoCompartir = """
+                                                                    ESCUELA MARCELA PAZ - CALIFICACIÓN 2° BÁSICO
+                                                                    Estudiante: ${nota.nombreEstudiante} (${nota.curso})
+                                                                    Asignatura: ${nota.nombreAsignatura}
+                                                                    Evaluación: ${nota.tituloEvaluacion}
+                                                                    Nota: ${String.format(Locale.US, "%.1f", nota.calificacion)}
+                                                                    Retroalimentación: ${nota.retroalimentacion}
+                                                                """.trimIndent()
+                                                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                                                    putExtra(Intent.EXTRA_TEXT, textoCompartir)
+                                                                    type = "text/plain"
+                                                                }
+                                                                contexto.startActivity(Intent.createChooser(intent, "Compartir Calificación"))
+                                                            },
+                                                            modifier = Modifier.padding(end = 4.dp)
+                                                        ) {
+                                                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                        }
+                                                        IconButton(onClick = { notaParaEliminar = nota }) {
+                                                            Icon(Icons.Default.Delete, contentDescription = "Eliminar", tint = MaterialTheme.colorScheme.error)
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -502,56 +578,55 @@ fun PantallaDocente(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             item {
-                                Text(
-                                    text = "Informes Pedagógicos y Observaciones",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Text("Informes Pedagógicos y Progreso en Vivo", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             }
-                            items(informes, key = { it.id }) { inf ->
-                                val estiloInf = com.example.mpaz_pro.ui.theme.ColoresAsignatura.obtenerEstilo(inf.asignatura)
-                                Card(
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, estiloInf.colorBorde),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(modifier = Modifier.padding(16.dp)) {
-                                        Text(text = inf.nombreEstudiante, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                text = "${estiloInf.emoji} ${inf.asignatura}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = estiloInf.colorPrincipal,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            Text(" • ${inf.curso}", style = MaterialTheme.typography.bodySmall)
+                            if (informes.isEmpty()) {
+                                item {
+                                    Card(modifier = Modifier.fillMaxWidth()) {
+                                        Box(modifier = Modifier.padding(24.dp), contentAlignment = Alignment.Center) {
+                                            Text("Aún no hay informes generados. Se actualizan automáticamente cuando los alumnos completan desafíos.")
                                         }
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        Text(text = "Obs: ${inf.observacionDocente}", style = MaterialTheme.typography.bodyMedium)
-
-                                        Spacer(modifier = Modifier.height(10.dp))
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.End
-                                        ) {
-                                            OutlinedButton(
-                                                onClick = {
-                                                    viewModel.cargarInformeParaObservacion(inf.id, inf.observacionDocente)
-                                                    informeParaEditar = inf
-                                                },
-                                                modifier = Modifier.padding(end = 8.dp)
-                                            ) {
-                                                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Observación")
+                                    }
+                                }
+                            } else {
+                                items(informes, key = { it.id }) { inf ->
+                                    val estiloInf = ColoresAsignatura.obtenerEstilo(inf.idAsignatura)
+                                    Card(
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, estiloInf.colorBorde),
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.padding(16.dp)) {
+                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                Text(inf.nombreEstudiante, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                                Badge(containerColor = MaterialTheme.colorScheme.primary) {
+                                                    Text("${inf.porcentajeLogro}% • ⭐ ${inf.estrellas} (${inf.desafiosCompletados} desafíos)", modifier = Modifier.padding(4.dp))
+                                                }
                                             }
-                                            Button(
-                                                onClick = { viewModel.compartirInformeNativo(contexto, inf) }
-                                            ) {
-                                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Compartir")
+                                            Text("${estiloInf.emoji} ${inf.asignatura} • ${inf.curso}", style = MaterialTheme.typography.labelMedium, color = estiloInf.colorPrincipal, fontWeight = FontWeight.Bold)
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            Text("Observación docente: ${inf.observacionDocente}", style = MaterialTheme.typography.bodyMedium)
+                                            Text("Actualizado: ${inf.fecha}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+
+                                            Spacer(modifier = Modifier.height(10.dp))
+                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        viewModel.cargarInformeParaObservacion(inf.id, inf.observacionDocente)
+                                                        informeParaEditar = inf
+                                                    },
+                                                    modifier = Modifier.padding(end = 8.dp)
+                                                ) {
+                                                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text("Observación")
+                                                }
+                                                Button(onClick = { viewModel.compartirInformeNativo(contexto, inf) }) {
+                                                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text("Compartir")
+                                                }
                                             }
                                         }
                                     }
@@ -561,74 +636,127 @@ fun PantallaDocente(
                     }
 
                     4 -> {
+                        val misionesHabilitadas = objetivos.count { it.asignadoAlCurso }
+                        val cursoDocente = usuarioActual?.curso ?: "2° Básico A"
+
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
                                 .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(4.dp))
                             AvatarConLapizPerfil(
                                 fotoUri = usuarioActual?.fotoPerfilUri,
-                                onFotoCambiada = { uri ->
-                                    onActualizarFoto?.invoke(uri?.toString())
-                                },
+                                onFotoCambiada = { uri -> onActualizarFoto?.invoke(uri?.toString()) },
                                 tamano = 96.dp,
                                 iconoPorDefecto = Icons.Default.Person
                             )
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(nombreDocente, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                Text("Docente Jefe • $cursoDocente", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = "Toca el lápiz para cambiar tu foto de perfil",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
 
-                            Text(
-                                text = usuarioActual?.nombreCompleto ?: "Prof. Mario Silva",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Docente Titular • 2° Básico A",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-
-                            Card(
-                                shape = RoundedCornerShape(12.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-                                modifier = Modifier.fillMaxWidth()
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Text(text = "Ficha Institucional", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                                    HorizontalDivider()
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("Establecimiento:", color = MaterialTheme.colorScheme.outline)
-                                        Text("Escuela Marcela Paz", fontWeight = FontWeight.Medium)
+                                Card(
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text("${estudiantes.size}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text("Estudiantes", style = MaterialTheme.typography.labelSmall)
                                     }
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("Comuna:", color = MaterialTheme.colorScheme.outline)
-                                        Text("San Bernardo", fontWeight = FontWeight.Medium)
+                                }
+                                Card(
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text("$misionesHabilitadas", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text("Misiones", style = MaterialTheme.typography.labelSmall)
                                     }
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("Usuario de Acceso:", color = MaterialTheme.colorScheme.outline)
-                                        Text("docente", fontWeight = FontWeight.Medium)
-                                    }
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("Rol Curricular:", color = MaterialTheme.colorScheme.outline)
-                                        Text("Docente de Aula", fontWeight = FontWeight.Medium)
+                                }
+                                Card(
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text("${notas.size}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text("Notas", style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
                             }
 
-                            Spacer(modifier = Modifier.weight(1f))
+                            Card(
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = "Ficha Docente",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    HorizontalDivider()
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("Usuario:", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("@${usuarioActual?.nombreUsuario ?: "docente"}", fontWeight = FontWeight.SemiBold)
+                                    }
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("Establecimiento:", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("Escuela Marcela Paz", fontWeight = FontWeight.Medium)
+                                    }
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("Curso a Cargo:", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(cursoDocente, fontWeight = FontWeight.Medium)
+                                    }
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("Evaluación:", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("Decreto 67 (1.0 - 7.0)", fontWeight = FontWeight.Medium)
+                                    }
+                                }
+                            }
 
+                            Spacer(modifier = Modifier.height(4.dp))
                             OutlinedButton(
                                 onClick = alCerrarSesion,
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text("Cerrar Sesión")
                             }
                         }
                     }
+                }
                 }
             }
         }
@@ -640,23 +768,21 @@ fun PantallaDocente(
 
         AlertDialog(
             onDismissRequest = { informeParaEditar = null },
-            title = { Text("Registrar Observación Pedagógica") },
+            title = { Text("Observación Pedagógica") },
             text = {
-                Column {
-                    OutlinedTextField(
-                        value = formObs.observacion,
-                        onValueChange = { viewModel.actualizarTextoObservacion(it) },
-                        label = { Text("Observación del Docente") },
-                        isError = erroresObs.observacion != null,
-                        supportingText = { erroresObs.observacion?.let { Text(it) } },
-                        minLines = 3,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+                OutlinedTextField(
+                    value = formObs.observacion,
+                    onValueChange = { viewModel.actualizarTextoObservacion(it) },
+                    label = { Text("Comentario formativo para la familia y el alumno") },
+                    isError = erroresObs.observacion != null,
+                    supportingText = { erroresObs.observacion?.let { Text(it) } },
+                    minLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
             },
             confirmButton = {
                 Button(onClick = { viewModel.guardarObservacionDocente { informeParaEditar = null } }) {
-                    Text("Guardar")
+                    Text("Guardar en Servidor")
                 }
             },
             dismissButton = {
@@ -671,34 +797,41 @@ fun PantallaDocente(
         val formNota by viewModel.formularioNota.collectAsState()
         val erroresNota by viewModel.erroresNota.collectAsState()
 
-        val listaAsignaturasModal = listOf(
-            "lenguaje" to "Lenguaje y Comunicación",
-            "matematica" to "Matemática",
-            "ciencias" to "Ciencias Naturales",
-            "historia" to "Historia y Geografía"
-        )
-
         AlertDialog(
             onDismissRequest = { mostrarDialogoNota = false },
-            title = {
-                Text(
-                    text = if (formNota.idNota.startsWith("nota_") && notas.any { it.id == formNota.idNota }) "Editar Calificación" else "Ingresar Calificación",
-                    fontWeight = FontWeight.Bold
-                )
-            },
+            title = { Text(if (formNota.esEdicion) "Editar Calificación" else "Registrar Calificación", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (estudiantes.isNotEmpty() && !formNota.esEdicion) {
+                        Text("Estudiante:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            estudiantes.forEach { alumno ->
+                                FilterChip(
+                                    selected = formNota.idEstudiante == alumno.nombreUsuario,
+                                    onClick = { viewModel.seleccionarEstudianteNota(alumno) },
+                                    label = { Text(alumno.nombreCompleto) }
+                                )
+                            }
+                        }
+                    }
+
                     Text("Asignatura:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        listaAsignaturasModal.forEach { (id, nombre) ->
-                            val estiloAsig = com.example.mpaz_pro.ui.theme.ColoresAsignatura.obtenerEstilo(id)
+                        asignaturas.filter { it.first != "todas" }.forEach { (id, nombre) ->
+                            val estiloAsig = ColoresAsignatura.obtenerEstilo(id)
                             FilterChip(
                                 selected = formNota.idAsignatura == id,
                                 onClick = { viewModel.actualizarAsignaturaNota(id, nombre) },
-                                label = { Text(estiloAsig.emoji, style = MaterialTheme.typography.bodySmall) }
+                                label = { Text("${estiloAsig.emoji} ${nombre.substringBefore(" y ")}") }
                             )
                         }
                     }
@@ -747,12 +880,11 @@ fun PantallaDocente(
         )
     }
 
-    if (notaParaEliminar != null) {
-        val nota = notaParaEliminar!!
+    notaParaEliminar?.let { nota ->
         AlertDialog(
             onDismissRequest = { notaParaEliminar = null },
             title = { Text("Eliminar Calificación") },
-            text = { Text("¿Desea eliminar la evaluación '${nota.tituloEvaluacion}' con nota ${nota.calificacion}?") },
+            text = { Text("¿Seguro que deseas eliminar '${nota.tituloEvaluacion}' (${nota.calificacion}) de ${nota.nombreEstudiante}?") },
             confirmButton = {
                 Button(
                     onClick = {
@@ -766,6 +898,115 @@ fun PantallaDocente(
             },
             dismissButton = {
                 TextButton(onClick = { notaParaEliminar = null }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    if (mostrarDialogoPropuestaOa) {
+        val formOa by viewModel.formularioObjetivo.collectAsState()
+        val erroresOa by viewModel.erroresObjetivo.collectAsState()
+
+        AlertDialog(
+            onDismissRequest = { mostrarDialogoPropuestaOa = false },
+            title = { Text("Proponer Objetivo a UTP", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "⏳ Quedará en estado PENDIENTE hasta que Jefatura UTP lo autorice.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+
+                    Text("Asignatura:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        asignaturas.filter { it.first != "todas" }.forEach { (idAsig, nombreAsig) ->
+                            FilterChip(
+                                selected = formOa.idAsignatura == idAsig,
+                                onClick = { viewModel.actualizarAsignaturaObjetivo(idAsig, nombreAsig) },
+                                label = { Text(nombreAsig.substringBefore(" y ")) }
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = formOa.codigo,
+                        onValueChange = { viewModel.actualizarCodigoObjetivo(it) },
+                        label = { Text("Código Mineduc (ej: OA 08)") },
+                        isError = erroresOa.codigo != null,
+                        supportingText = { erroresOa.codigo?.let { Text(it) } },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = formOa.titulo,
+                        onValueChange = { viewModel.actualizarTituloObjetivo(it) },
+                        label = { Text("Título de la misión") },
+                        isError = erroresOa.titulo != null,
+                        supportingText = { erroresOa.titulo?.let { Text(it) } },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = formOa.descripcion,
+                        onValueChange = { viewModel.actualizarDescripcionObjetivo(it) },
+                        label = { Text("Lectura / Contenido Didáctico") },
+                        isError = erroresOa.descripcion != null,
+                        supportingText = { erroresOa.descripcion?.let { Text(it) } },
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = formOa.pregunta,
+                        onValueChange = { viewModel.actualizarPreguntaObjetivo(it) },
+                        label = { Text("Pregunta del Desafío") },
+                        isError = erroresOa.pregunta != null,
+                        supportingText = { erroresOa.pregunta?.let { Text(it) } },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Text("Alternativas (marca la correcta):", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    listOf(
+                        Triple(0, "Alternativa A", formOa.opcion1),
+                        Triple(1, "Alternativa B", formOa.opcion2),
+                        Triple(2, "Alternativa C", formOa.opcion3)
+                    ).forEach { (idx, etiqueta, valor) ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            RadioButton(
+                                selected = formOa.indiceCorrecto == idx,
+                                onClick = { viewModel.actualizarIndiceCorrectoObjetivo(idx) }
+                            )
+                            OutlinedTextField(
+                                value = valor,
+                                onValueChange = { viewModel.actualizarOpcionObjetivo(idx, it) },
+                                label = { Text(etiqueta) },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    erroresOa.opciones?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.guardarObjetivo { mostrarDialogoPropuestaOa = false } }) {
+                    Text("Enviar a UTP")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { mostrarDialogoPropuestaOa = false }) {
                     Text("Cancelar")
                 }
             }

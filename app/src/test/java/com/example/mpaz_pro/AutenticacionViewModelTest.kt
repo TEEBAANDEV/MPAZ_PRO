@@ -4,6 +4,7 @@ import com.example.mpaz_pro.data.local.UsuarioEntity
 import com.example.mpaz_pro.data.repository.RepositorioApp
 import com.example.mpaz_pro.viewmodel.AutenticacionViewModel
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -54,9 +55,9 @@ class AutenticacionViewModelTest {
     }
 
     @Test
-    fun `iniciarSesion exitoso actualiza usuarioActual y ejecuta callback`() = runTest {
-        val usuario = UsuarioEntity("docente", "1234", "Prof. Camila", "DOCENTE")
-        coEvery { repositorio.iniciarSesion("docente", "1234") } returns usuario
+    fun `iniciarSesion exitoso en microservicio actualiza usuarioActual y ejecuta callback`() = runTest {
+        val usuario = UsuarioEntity("docente", "", "Prof. Mario Silva", "DOCENTE")
+        coEvery { repositorio.iniciarSesion("docente", "1234") } returns Result.success(usuario)
 
         viewModel.alCambiarUsuario("docente")
         viewModel.alCambiarClave("1234")
@@ -70,24 +71,47 @@ class AutenticacionViewModelTest {
     }
 
     @Test
-    fun `iniciarSesion fallido muestra errorGeneral`() = runTest {
-        coEvery { repositorio.iniciarSesion("malo", "0000") } returns null
+    fun `iniciarSesion fallido en microservicio muestra errorGeneral sin fallback falso`() = runTest {
+        coEvery {
+            repositorio.iniciarSesion("malo", "0000")
+        } returns Result.failure(Exception("Credenciales inválidas"))
 
         viewModel.alCambiarUsuario("malo")
         viewModel.alCambiarClave("0000")
         viewModel.iniciarSesion {}
         advanceUntilIdle()
 
-        assertNotNull(viewModel.estadoUi.value.errorGeneral)
+        assertEquals("Credenciales inválidas", viewModel.estadoUi.value.errorGeneral)
         assertNull(viewModel.estadoUi.value.usuarioActual)
     }
 
     @Test
-    fun `cerrarSesion limpia el estado del formulario y usuarioActual`() {
+    fun `registrarCuenta exitoso crea usuario online y navega segun rol`() = runTest {
+        val nuevo = UsuarioEntity("sofia", "", "Sofía Muñoz", "ESTUDIANTE", "2° Básico A")
+        coEvery {
+            repositorio.registrarUsuario("sofia", "1234", "Sofía Muñoz", "ESTUDIANTE", "2° Básico A")
+        } returns Result.success(nuevo)
+
+        viewModel.actualizarRegistroUsuario("sofia")
+        viewModel.actualizarRegistroNombre("Sofía Muñoz")
+        viewModel.actualizarRegistroClave("1234")
+        viewModel.actualizarRegistroRol("ESTUDIANTE")
+
+        var rolDestino: String? = null
+        viewModel.registrarCuenta { rolDestino = it }
+        advanceUntilIdle()
+
+        assertEquals("ESTUDIANTE", rolDestino)
+        assertEquals(nuevo, viewModel.estadoUi.value.usuarioActual)
+    }
+
+    @Test
+    fun `cerrarSesion limpia estado y solicita limpiar sesion al repositorio`() {
         viewModel.alCambiarUsuario("docente")
         viewModel.cerrarSesion()
 
         assertEquals("", viewModel.formulario.value.rut)
         assertNull(viewModel.estadoUi.value.usuarioActual)
+        coVerify(exactly = 1) { repositorio.limpiarEstadoSesion() }
     }
 }

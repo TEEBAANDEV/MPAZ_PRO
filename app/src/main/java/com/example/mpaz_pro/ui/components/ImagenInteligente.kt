@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.example.mpaz_pro.data.CamaraUriFactory
+import com.example.mpaz_pro.data.remote.RetrofitClient
 
 @Composable
 fun ImagenInteligente(
@@ -45,10 +46,21 @@ fun ImagenInteligente(
     colorBorde: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
     descripcion: String = "Imagen de perfil"
 ) {
-    val tieneImagen = when (imagenUri) {
+    val modeloResuelto = when (imagenUri) {
+        is String -> {
+            if (imagenUri.startsWith("/api/archivos/")) {
+                RetrofitClient.resolverUrlArchivo(imagenUri)
+            } else {
+                imagenUri
+            }
+        }
+        else -> imagenUri
+    }
+
+    val tieneImagen = when (modeloResuelto) {
         null -> false
-        is String -> imagenUri.isNotBlank()
-        is Uri -> imagenUri != Uri.EMPTY
+        is String -> modeloResuelto.isNotBlank()
+        is Uri -> modeloResuelto != Uri.EMPTY
         else -> true
     }
 
@@ -62,7 +74,7 @@ fun ImagenInteligente(
     ) {
         if (tieneImagen) {
             AsyncImage(
-                model = imagenUri,
+                model = modeloResuelto,
                 contentDescription = descripcion,
                 modifier = Modifier
                     .fillMaxSize()

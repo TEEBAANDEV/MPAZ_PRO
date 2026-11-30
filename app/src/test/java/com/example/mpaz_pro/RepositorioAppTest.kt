@@ -1,12 +1,10 @@
 package com.example.mpaz_pro
 
-import com.example.mpaz_pro.data.local.AppDao
-import com.example.mpaz_pro.data.local.UsuarioEntity
 import com.example.mpaz_pro.data.remote.*
 import com.example.mpaz_pro.data.repository.RepositorioApp
 import io.mockk.coEvery
-import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.*
@@ -16,48 +14,102 @@ import retrofit2.Response
 
 class RepositorioAppTest {
 
-    private lateinit var dao: AppDao
-    private lateinit var mpazApi: MpazApiService
+    private lateinit var authApi: AuthApiService
+    private lateinit var curricularApi: CurricularApiService
+    private lateinit var evaluacionesApi: EvaluacionesApiService
     private lateinit var externalApi: ExternalApiService
     private lateinit var repositorio: RepositorioApp
 
     @Before
     fun setup() {
-        dao = mockk(relaxed = true)
-        mpazApi = mockk()
+        authApi = mockk()
+        curricularApi = mockk()
+        evaluacionesApi = mockk()
         externalApi = mockk()
         TokenManager.limpiarToken()
-        repositorio = RepositorioApp(dao, mpazApi, externalApi)
+        repositorio = RepositorioApp(authApi, curricularApi, evaluacionesApi, externalApi)
     }
 
     @Test
-    fun `iniciarSesion guarda token JWT cuando el microservicio responde OK`() = runTest {
-        val authResp = AuthResponse("jwt-token-123", "docente", "Prof. Camila", "DOCENTE")
-        coEvery { mpazApi.login(LoginRequest("docente", "1234")) } returns Response.success(authResp)
-        coEvery { dao.iniciarSesion("docente", "1234") } returns UsuarioEntity("docente", "1234", "Prof. Camila", "DOCENTE")
+    fun `iniciarSesion en microservicio auth guarda token JWT y retorna usuario`() = runTest {
+        val authResp = AuthResponse("jwt-token-123", "lucas", "Lucas González", "ESTUDIANTE", "2° Básico A", null)
+        coEvery { authApi.login(LoginRequest("lucas", "1234")) } returns Response.success(authResp)
 
-        val usuario = repositorio.iniciarSesion("docente", "1234")
+        val resultado = repositorio.iniciarSesion("lucas", "1234")
 
-        assertNotNull(usuario)
-        assertEquals("DOCENTE", usuario?.rol)
+        assertTrue(resultado.isSuccess)
+        assertEquals("ESTUDIANTE", resultado.getOrNull()?.rol)
         assertEquals("jwt-token-123", TokenManager.jwtToken)
     }
 
     @Test
-    fun `iniciarSesion hace fallback a Room cuando el microservicio falla`() = runTest {
-        coEvery { mpazApi.login(any()) } throws RuntimeException("Connection refused")
-        coEvery { dao.iniciarSesion("utp", "1234") } returns UsuarioEntity("utp", "1234", "Jefatura UTP", "UTP")
+    fun `iniciarSesion retorna failure cuando microservicio auth responde 401`() = runTest {
+        coEvery {
+            authApi.login(any())
+        } returns Response.error(401, """{"error":"Credenciales inválidas"}""".toResponseBody())
 
-        val usuario = repositorio.iniciarSesion("utp", "1234")
+        val resultado = repositorio.iniciarSesion("lucas", "9999")
 
-        assertNotNull(usuario)
-        assertEquals("UTP", usuario?.rol)
+        assertTrue(resultado.isFailure)
         assertNull(TokenManager.jwtToken)
-        coVerify(exactly = 1) { dao.iniciarSesion("utp", "1234") }
     }
 
     @Test
-    fun `obtenerFraseMotivacionalExterna retorna success cuando la API responde 200`() = runTest {
+    fun `sincronizarObjetivos desde microservicio curricular conserva pregunta y opciones reales`() = runTest {
+        val listaRemota = listOf(
+            ObjetivoRemotoDto(
+                id = 1L,
+                idAsignatura = "lenguaje",
+                nombreAsignatura = "Lenguaje y Comunicación",
+                codigo = "OA 04",
+                titulo = "Lectura de Cuentos",
+                descripcion = "Cuento del zorrito",
+                pregunta = "¿Dónde vivía el zorrito?",
+                opciones = "En la cordillera,En la playa,En la ciudad",
+                indiceCorrecto = 0,
+                estado = "AUTORIZADO",
+                asignadoAlCurso = true
+            )
+        )
+        coEvery { curricularApi.obtenerObjetivos() } returns Response.success(listaRemota)
+
+        val result = repositorio.sincronizarObjetivos()
+        val asignados = repositorio.objetivosAsignados.first()
+
+        assertTrue(result.isSuccess)
+        assertEquals(1, asignados.size)
+        assertEquals("¿Dónde vivía el zorrito?", asignados.first().pregunta)
+        assertEquals("En la cordillera,En la playa,En la ciudad", asignados.first().opciones)
+    }
+
+    @Test
+    fun `crearNota y sincronizarNotas conectan con microservicio de evaluaciones`() = runTest {
+        val nuevaDto = NotaRemotaDto(
+            id = null,
+            idEstudiante = "lucas",
+            nombreEstudiante = "Lucas González",
+            curso = "2° Básico A",
+            idAsignatura = "matematica",
+            nombreAsignatura = "Matemática",
+            tituloEvaluacion = "Sumas hasta 100",
+            calificacion = 6.8,
+            retroalimentacion = "¡Muy bien!",
+            fecha = "27/11/2026"
+        )
+        val guardadaDto = nuevaDto.copy(id = 5L)
+        coEvery { evaluacionesApi.crearNota(nuevaDto) } returns Response.success(guardadaDto)
+        coEvery { evaluacionesApi.obtenerNotas(null) } returns Response.success(listOf(guardadaDto))
+
+        val res = repositorio.crearNota(nuevaDto)
+        val notasEnFlujo = repositorio.todasLasNotas.first()
+
+        assertTrue(res.isSuccess)
+        assertEquals(1, notasEnFlujo.size)
+        assertEquals("5", notasEnFlujo.first().id)
+    }
+
+    @Test
+    fun `obtenerFraseMotivacionalExterna retorna success cuando la API externa responde 200`() = runTest {
         val dto = FraseExternaDto(1, "Aprender es crecer", "Autor")
         coEvery { externalApi.obtenerFraseMotivacional() } returns Response.success(dto)
 
@@ -65,37 +117,5 @@ class RepositorioAppTest {
 
         assertTrue(result.isSuccess)
         assertEquals("Aprender es crecer", result.getOrNull()?.quote)
-    }
-
-    @Test
-    fun `obtenerFraseMotivacionalExterna retorna failure cuando la API responde error`() = runTest {
-        coEvery { externalApi.obtenerFraseMotivacional() } returns Response.error(500, "Error".toResponseBody())
-
-        val result = repositorio.obtenerFraseMotivacionalExterna()
-
-        assertTrue(result.isFailure)
-    }
-
-    @Test
-    fun `obtenerObjetivosRemotos retorna lista desde el microservicio`() = runTest {
-        val lista = listOf(ObjetivoRemotoDto(1L, "OA 01", "Lectura", "Desc", "Lenguaje", "PUBLICADO"))
-        coEvery { mpazApi.obtenerObjetivos() } returns Response.success(lista)
-
-        val result = repositorio.obtenerObjetivosRemotos()
-
-        assertTrue(result.isSuccess)
-        assertEquals(1, result.getOrNull()?.size)
-    }
-
-    @Test
-    fun `crearObjetivoRemoto retorna objetivo creado`() = runTest {
-        val nuevo = ObjetivoRemotoDto(null, "OA 02", "Escritura", "Desc", "Lenguaje", "BORRADOR")
-        val creado = nuevo.copy(id = 10L)
-        coEvery { mpazApi.crearObjetivo(nuevo) } returns Response.success(creado)
-
-        val result = repositorio.crearObjetivoRemoto(nuevo)
-
-        assertTrue(result.isSuccess)
-        assertEquals(10L, result.getOrNull()?.id)
     }
 }

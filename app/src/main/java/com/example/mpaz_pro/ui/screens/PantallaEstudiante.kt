@@ -1,8 +1,14 @@
 package com.example.mpaz_pro.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -10,19 +16,25 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Book
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.mpaz_pro.data.local.UsuarioEntity
 import com.example.mpaz_pro.ui.components.AppBottomBar
@@ -30,8 +42,13 @@ import com.example.mpaz_pro.ui.components.AppDrawer
 import com.example.mpaz_pro.ui.components.AvatarConLapizPerfil
 import com.example.mpaz_pro.ui.components.BarraSuperiorMpaz
 import com.example.mpaz_pro.ui.components.ElementoNavegacionInferior
+import com.example.mpaz_pro.ui.theme.ColoresAsignatura
 import com.example.mpaz_pro.viewmodel.MpazViewModel
+import kotlinx.coroutines.launch
+import java.util.Locale
+import kotlin.random.Random
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PantallaEstudiante(
     usuarioActual: UsuarioEntity?,
@@ -41,31 +58,67 @@ fun PantallaEstudiante(
 ) {
     val objetivos by viewModel.objetivosAsignados.collectAsState()
     val notas by viewModel.todasLasNotas.collectAsState()
+    val informes by viewModel.informes.collectAsState()
     val estaHablando by viewModel.estaHablando.collectAsState()
+    val sincronizando by viewModel.estaSincronizando.collectAsState()
     val fraseExterna by viewModel.fraseExterna.collectAsState()
 
-    LaunchedEffect(Unit) {
-        viewModel.cargarFraseExterna()
-    }
     val nombreAlumno = usuarioActual?.nombreCompleto ?: "Lucas González"
     val idAlumno = usuarioActual?.nombreUsuario ?: "lucas"
 
     var seccionActual by remember { mutableStateOf("Misiones") }
-    var indiceObjetivoActual by remember { mutableStateOf(0) }
+    var asignaturaMision by remember { mutableStateOf("lenguaje") }
+    var idObjetivoActual by remember { mutableStateOf<String?>(null) }
     var respuestaSeleccionada by remember { mutableStateOf<Int?>(null) }
     var mensajeResultado by remember { mutableStateOf<String?>(null) }
-    var estrellasGanadas by remember { mutableStateOf(5) }
     var pestañaAsignaturaNotas by remember { mutableStateOf("todas") }
 
-    val objetivoActivo = objetivos.getOrNull(indiceObjetivoActual)
+    val informesDelAlumno = informes.filter { it.idEstudiante.equals(idAlumno, ignoreCase = true) }
+    val desafiosTotales = informesDelAlumno.sumOf { it.desafiosCompletados }
+    val estrellasGanadas = informesDelAlumno.sumOf { it.estrellas }
 
-    val asignaturas = listOf(
+    val asignaturasMisiones = listOf(
+        "lenguaje" to "Lenguaje",
+        "matematica" to "Matemática",
+        "ciencias" to "Ciencias",
+        "historia" to "Historia"
+    )
+
+    val asignaturasNotas = listOf(
         "todas" to "Todas",
         "lenguaje" to "Lenguaje",
         "matematica" to "Matemática",
         "ciencias" to "Ciencias",
         "historia" to "Historia"
     )
+
+    val misionesDisponibles = remember(objetivos, asignaturaMision) {
+        objetivos.filter { it.idAsignatura == asignaturaMision }
+    }
+
+    fun elegirMisionAleatoria(evitarId: String? = null) {
+        if (misionesDisponibles.isEmpty()) {
+            idObjetivoActual = null
+            return
+        }
+        val candidatas = if (misionesDisponibles.size > 1 && evitarId != null) {
+            misionesDisponibles.filter { it.id != evitarId }
+        } else {
+            misionesDisponibles
+        }
+        idObjetivoActual = candidatas[Random.nextInt(candidatas.size)].id
+        respuestaSeleccionada = null
+        mensajeResultado = null
+    }
+
+    LaunchedEffect(misionesDisponibles) {
+        if (misionesDisponibles.none { it.id == idObjetivoActual }) {
+            elegirMisionAleatoria()
+        }
+    }
+
+    val objetivoActivo = misionesDisponibles.firstOrNull { it.id == idObjetivoActual }
+        ?: misionesDisponibles.firstOrNull()
 
     val elementosEstudiante = listOf(
         ElementoNavegacionInferior("misiones", "Misiones", Icons.Default.Book),
@@ -82,7 +135,7 @@ fun PantallaEstudiante(
             else -> "Panel Principal"
         },
         nombreUsuario = nombreAlumno,
-        rolUsuario = "Estudiante 2° Básico",
+        rolUsuario = "Estudiante • ${usuarioActual?.curso ?: "2° Básico A"}",
         fotoPerfilUri = usuarioActual?.fotoPerfilUri,
         onPantallaSeleccionada = { seccion ->
             when (seccion) {
@@ -106,7 +159,7 @@ fun PantallaEstudiante(
             topBar = {
                 BarraSuperiorMpaz(
                     titulo = "¡Hola, $nombreAlumno! ⭐ $estrellasGanadas",
-                    subtitulo = "$seccionActual • 2° Básico",
+                    subtitulo = "$seccionActual • ${usuarioActual?.curso ?: "2° Básico A"}",
                     alAbrirMenu = { abrirMenu() },
                     alCerrarSesion = {
                         viewModel.detenerAudio()
@@ -124,121 +177,612 @@ fun PantallaEstudiante(
                     },
                     elementos = elementosEstudiante,
                     alSeleccionarElemento = { id ->
-                        when (id) {
-                            "misiones" -> seccionActual = "Misiones"
-                            "notas" -> {
-                                viewModel.detenerAudio()
-                                seccionActual = "Mis Notas"
-                            }
-                            "logros" -> {
-                                viewModel.detenerAudio()
-                                seccionActual = "Mis Logros"
-                            }
-                            "perfil" -> {
-                                viewModel.detenerAudio()
-                                seccionActual = "Mi Perfil"
-                            }
+                        viewModel.detenerAudio()
+                        seccionActual = when (id) {
+                            "misiones" -> "Misiones"
+                            "notas" -> "Mis Notas"
+                            "logros" -> "Mis Logros"
+                            else -> "Mi Perfil"
                         }
                     }
                 )
             }
         ) { padding ->
-            when (seccionActual) {
-                "Mis Notas" -> {
-                    val notasDelAlumno = notas.filter { it.idEstudiante == idAlumno }
-                    val notasFiltradas = if (pestañaAsignaturaNotas == "todas") {
-                        notasDelAlumno
-                    } else {
-                        notasDelAlumno.filter { it.idAsignatura == pestañaAsignaturaNotas }
-                    }
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+            ) {
+                if (sincronizando) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
 
-                    val promEstudiante = if (notasDelAlumno.isNotEmpty()) notasDelAlumno.map { it.calificacion }.average() else 0.0
+                PullToRefreshBox(
+                    isRefreshing = sincronizando,
+                    onRefresh = { viewModel.sincronizarDatosSegunRol("ESTUDIANTE", idAlumno) },
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                when (seccionActual) {
+                    "Mis Notas" -> {
+                        val scopePagerNotas = rememberCoroutineScope()
+                        val pagerNotasEstudiante = rememberPagerState(
+                            initialPage = asignaturasNotas.indexOfFirst { it.first == pestañaAsignaturaNotas }.coerceAtLeast(0),
+                            pageCount = { asignaturasNotas.size }
+                        )
 
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(padding)
-                            .verticalScroll(rememberScrollState())
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                            modifier = Modifier.fillMaxWidth()
+                        LaunchedEffect(pagerNotasEstudiante.currentPage) {
+                            viewModel.detenerAudio()
+                            pestañaAsignaturaNotas = asignaturasNotas[pagerNotasEstudiante.currentPage].first
+                        }
+                        LaunchedEffect(pestañaAsignaturaNotas) {
+                            val idxDestino = asignaturasNotas.indexOfFirst { it.first == pestañaAsignaturaNotas }.coerceAtLeast(0)
+                            if (pagerNotasEstudiante.currentPage != idxDestino && !pagerNotasEstudiante.isScrollInProgress) {
+                                pagerNotasEstudiante.animateScrollToPage(idxDestino)
+                            }
+                        }
+
+                        val notasDelAlumno = notas.filter { it.idEstudiante.equals(idAlumno, ignoreCase = true) }
+                        val promEstudiante = if (notasDelAlumno.isNotEmpty()) notasDelAlumno.map { it.calificacion }.average() else 0.0
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.padding(18.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Box(
+                                Column(
                                     modifier = Modifier
-                                        .size(64.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary),
-                                    contentAlignment = Alignment.Center
+                                        .fillMaxWidth()
+                                        .padding(20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(64.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = if (notasDelAlumno.isNotEmpty()) String.format(Locale.US, "%.1f", promEstudiante) else "-",
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.height(10.dp))
                                     Text(
-                                        text = String.format(java.util.Locale.US, "%.1f", promEstudiante),
-                                        style = MaterialTheme.typography.titleLarge,
+                                        text = if (notasDelAlumno.isNotEmpty()) "⭐ Tu Promedio General: ${String.format(Locale.US, "%.1f", promEstudiante)}" else "⭐ Aún sin calificaciones",
+                                        style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimary
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = if (promEstudiante >= 6.0) "¡Excelente trabajo! Eres un gran lector 🌟" else "¡Sigue practicando cada día con entusiasmo! 📚",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        textAlign = TextAlign.Center
                                     )
                                 }
+                            }
 
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Text(
-                                    text = "⭐ Tu Promedio General: ${String.format(java.util.Locale.US, "%.1f", promEstudiante)}",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = if (promEstudiante >= 6.0) "¡Excelente trabajo! Eres un gran estudiante 🌟" else "¡Sigue practicando cada día con entusiasmo! 📚",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                                )
+                            ScrollableTabRow(
+                                selectedTabIndex = pagerNotasEstudiante.currentPage,
+                                edgePadding = 8.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                            ) {
+                                asignaturasNotas.forEachIndexed { idx, (id, nombre) ->
+                                    Tab(
+                                        selected = pagerNotasEstudiante.currentPage == idx,
+                                        onClick = {
+                                            viewModel.detenerAudio()
+                                            pestañaAsignaturaNotas = id
+                                            scopePagerNotas.launch { pagerNotasEstudiante.animateScrollToPage(idx) }
+                                        },
+                                        text = { Text(nombre, fontWeight = FontWeight.SemiBold) }
+                                    )
+                                }
+                            }
+
+                            HorizontalPager(
+                                state = pagerNotasEstudiante,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                            ) { paginaIdx ->
+                                val idAsigPagina = asignaturasNotas[paginaIdx].first
+                                val notasFiltradasPagina = if (idAsigPagina == "todas") {
+                                    notasDelAlumno
+                                } else {
+                                    notasDelAlumno.filter { it.idAsignatura == idAsigPagina }
+                                }
+
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(bottom = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    if (notasFiltradasPagina.isEmpty()) {
+                                        item {
+                                            Card(modifier = Modifier.fillMaxWidth()) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(24.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = "Todavía no tienes notas registradas en esta asignatura.",
+                                                        textAlign = TextAlign.Center
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        items(notasFiltradasPagina, key = { it.id }) { nota ->
+                                            val estiloNota = ColoresAsignatura.obtenerEstilo(nota.idAsignatura)
+                                            val colorNota = when {
+                                                nota.calificacion >= 6.0 -> Color(0xFF16A34A)
+                                                nota.calificacion >= 5.0 -> Color(0xFF2563EB)
+                                                nota.calificacion >= 4.0 -> Color(0xFFD97706)
+                                                else -> Color(0xFFDC2626)
+                                            }
+
+                                            Card(
+                                                shape = RoundedCornerShape(14.dp),
+                                                border = BorderStroke(2.dp, estiloNota.colorBorde),
+                                                colors = CardDefaults.cardColors(containerColor = estiloNota.colorFondo),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Column(modifier = Modifier.padding(16.dp)) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text("${estiloNota.emoji} ${nota.nombreAsignatura}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = estiloNota.colorPrincipal)
+                                                        IconButton(
+                                                            onClick = {
+                                                                if (estaHablando) viewModel.detenerAudio()
+                                                                else viewModel.reproducirAudio("En ${nota.nombreAsignatura}, evaluación ${nota.tituloEvaluacion}, tu nota es ${String.format(Locale.US, "%.1f", nota.calificacion)}. Comentario: ${nota.retroalimentacion}")
+                                                            }
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = if (estaHablando) Icons.Default.Stop else Icons.Default.VolumeUp,
+                                                                contentDescription = "Escuchar nota",
+                                                                tint = estiloNota.colorPrincipal
+                                                            )
+                                                        }
+                                                    }
+                                                    Text(nota.tituloEvaluacion, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                                    Spacer(modifier = Modifier.height(6.dp))
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(8.dp))
+                                                            .background(colorNota)
+                                                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                                                    ) {
+                                                        Text("Nota: ${String.format(Locale.US, "%.1f", nota.calificacion)}", fontWeight = FontWeight.Bold, color = Color.White)
+                                                    }
+                                                    Spacer(modifier = Modifier.height(8.dp))
+                                                    Text("Comentario de tu profe: ${nota.retroalimentacion}", style = MaterialTheme.typography.bodyMedium)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
+                    }
 
-                        ScrollableTabRow(
-                            selectedTabIndex = asignaturas.indexOfFirst { it.first == pestañaAsignaturaNotas }.coerceAtLeast(0),
-                            edgePadding = 0.dp
+                    "Mis Logros" -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            asignaturas.forEach { (id, nombre) ->
-                                Tab(
-                                    selected = pestañaAsignaturaNotas == id,
-                                    onClick = { pestañaAsignaturaNotas = id },
-                                    text = { Text(nombre, fontWeight = FontWeight.SemiBold) }
-                                )
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Icon(
+                                        Icons.Default.Star,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(56.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = "⭐ $estrellasGanadas Estrellas Ganadas",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "Has superado $desafiosTotales desafíos interactivos guardados en tu perfil.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+
+                            Text("Estrellas y Observaciones por Asignatura:", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+
+                            if (informesDelAlumno.isEmpty()) {
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(20.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "¡Resuelve tu primera misión para ganar tus primeras estrellas!",
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                }
+                            } else {
+                                informesDelAlumno.forEach { inf ->
+                                    val estInf = ColoresAsignatura.obtenerEstilo(inf.idAsignatura)
+                                    Card(
+                                        shape = RoundedCornerShape(14.dp),
+                                        border = BorderStroke(2.dp, estInf.colorBorde),
+                                        colors = CardDefaults.cardColors(containerColor = estInf.colorFondo),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.padding(16.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "${estInf.emoji} ${inf.asignatura}",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = estInf.colorPrincipal,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Spacer(modifier = Modifier.width(12.dp))
+                                                Text(
+                                                    text = "⭐ ${inf.estrellas} • Logro ${inf.porcentajeLogro}%",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    softWrap = false
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            Text(inf.observacionDocente, style = MaterialTheme.typography.bodyMedium)
+                                        }
+                                    }
+                                }
                             }
                         }
+                    }
 
-                        if (notasFiltradas.isEmpty()) {
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Box(modifier = Modifier.padding(24.dp), contentAlignment = Alignment.Center) {
-                                    Text("Aún no tienes calificaciones registradas en esta asignatura.", style = MaterialTheme.typography.bodyMedium)
-                                }
-                            }
+                    "Mi Perfil" -> {
+                        val notasPerfilAlumno = notas.filter { it.idEstudiante.equals(idAlumno, ignoreCase = true) }
+                        val promedioPerfil = if (notasPerfilAlumno.isNotEmpty()) {
+                            String.format(Locale.US, "%.1f", notasPerfilAlumno.map { it.calificacion }.average())
                         } else {
-                            notasFiltradas.forEach { nota ->
-                                val estiloNota = com.example.mpaz_pro.ui.theme.ColoresAsignatura.obtenerEstilo(nota.idAsignatura)
-                                val colorNota = when {
-                                    nota.calificacion >= 6.0 -> Color(0xFF16A34A)
-                                    nota.calificacion >= 5.0 -> Color(0xFF2563EB)
-                                    nota.calificacion >= 4.0 -> Color(0xFFD97706)
-                                    else -> Color(0xFFDC2626)
-                                }
-                                val etiquetaLogro = when {
-                                    nota.calificacion >= 6.5 -> "¡Sobresaliente! 🥇"
-                                    nota.calificacion >= 6.0 -> "¡Muy Bueno! 🥈"
-                                    nota.calificacion >= 5.0 -> "¡Bueno! 🥉"
-                                    else -> "¡Aprobado! ✅"
-                                }
+                            "-"
+                        }
+                        val cursoAlumno = usuarioActual?.curso ?: "2° Básico A"
 
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            AvatarConLapizPerfil(
+                                fotoUri = usuarioActual?.fotoPerfilUri,
+                                onFotoCambiada = { uri -> onActualizarFoto?.invoke(uri?.toString()) },
+                                tamano = 96.dp,
+                                iconoPorDefecto = Icons.Default.School
+                            )
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = nombreAlumno,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    text = "Estudiante • $cursoAlumno",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Toca el lápiz para cambiar tu foto de perfil",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
                                 Card(
                                     shape = RoundedCornerShape(14.dp),
-                                    border = androidx.compose.foundation.BorderStroke(2.dp, estiloNota.colorBorde),
-                                    colors = CardDefaults.cardColors(containerColor = estiloNota.colorFondo),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text("⭐ $estrellasGanadas", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text("Estrellas", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                Card(
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text("🎯 $desafiosTotales", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text("Desafíos", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                Card(
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text("📊 $promedioPerfil", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text("Promedio", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+
+                            Card(
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = "Ficha del Estudiante",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    HorizontalDivider()
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("Usuario:", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("@$idAlumno", fontWeight = FontWeight.SemiBold)
+                                    }
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("Escuela:", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("Escuela Marcela Paz", fontWeight = FontWeight.Medium)
+                                    }
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("Comuna:", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("San Bernardo", fontWeight = FontWeight.Medium)
+                                    }
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("Profesor Jefe:", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("Prof. Mario Silva", fontWeight = FontWeight.Medium)
+                                    }
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("Lectura por Voz y Vibración:", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("Activas 🔊", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                            }
+
+                            Card(
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                Icons.Default.AutoAwesome,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "Frase Motivacional del Día",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            IconButton(
+                                                onClick = {
+                                                    val textoLectura = fraseExterna?.let { "${it.quote}. Autor: ${it.author}" }
+                                                        ?: "Cada libro que lees es una nueva aventura por descubrir."
+                                                    if (estaHablando) viewModel.detenerAudio()
+                                                    else viewModel.reproducirAudio(textoLectura)
+                                                },
+                                                modifier = Modifier.size(32.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (estaHablando) Icons.Default.Stop else Icons.Default.VolumeUp,
+                                                    contentDescription = "Escuchar frase",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    viewModel.detenerAudio()
+                                                    viewModel.cargarFraseExterna()
+                                                },
+                                                modifier = Modifier.size(32.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Refresh,
+                                                    contentDescription = "Nueva frase",
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        text = fraseExterna?.let { "\"${it.quote}\"" }
+                                            ?: "\"Cada libro que lees es una nueva aventura por descubrir.\"",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontStyle = FontStyle.Italic
+                                    )
+                                    Text(
+                                        text = "— ${fraseExterna?.author ?: "Biblioteca Escolar Marcela Paz"}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.align(Alignment.End)
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(4.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    viewModel.detenerAudio()
+                                    alCerrarSesion()
+                                },
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Cerrar Sesión")
+                            }
+                        }
+                    }
+
+                    else -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Desafíos Diarios por Asignatura",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "Elige un ramo y resuelve misiones al azar",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        viewModel.detenerAudio()
+                                        elegirMisionAleatoria(evitarId = objetivoActivo?.id)
+                                    }
+                                ) {
+                                    Icon(Icons.Default.Casino, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Azar")
+                                }
+                            }
+
+                            // Agrupación exclusiva por las 4 Asignaturas con preguntas y alternativas aleatorias
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                asignaturasMisiones.forEach { (idAsig, nombreAsig) ->
+                                    val emoji = ColoresAsignatura.obtenerEstilo(idAsig).emoji
+                                    val cantidad = objetivos.count { it.idAsignatura == idAsig }
+                                    FilterChip(
+                                        selected = asignaturaMision == idAsig,
+                                        onClick = {
+                                            viewModel.detenerAudio()
+                                            asignaturaMision = idAsig
+                                            val nuevas = objetivos.filter { it.idAsignatura == idAsig }
+                                            idObjetivoActual = nuevas.randomOrNull()?.id
+                                            respuestaSeleccionada = null
+                                            mensajeResultado = null
+                                        },
+                                        label = { Text("$emoji $nombreAsig ($cantidad)") }
+                                    )
+                                }
+                            }
+
+                            if (objetivoActivo == null) {
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(24.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "No hay misiones activas en esta asignatura todavía. ¡Prueba otra o toca actualizar!",
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                }
+                            } else {
+                                val estiloActivo = ColoresAsignatura.obtenerEstilo(objetivoActivo.idAsignatura)
+
+                                Card(
+                                    shape = RoundedCornerShape(16.dp),
+                                    border = BorderStroke(2.dp, estiloActivo.colorBorde),
+                                    colors = CardDefaults.cardColors(containerColor = estiloActivo.colorFondo),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(modifier = Modifier.padding(16.dp)) {
@@ -247,433 +791,104 @@ fun PantallaEstudiante(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text(estiloNota.emoji, style = MaterialTheme.typography.titleMedium)
-                                                Spacer(modifier = Modifier.width(6.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = nota.nombreAsignatura,
+                                                    text = "${estiloActivo.emoji} ${objetivoActivo.nombreAsignatura} • ${objetivoActivo.codigo}",
                                                     style = MaterialTheme.typography.labelMedium,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = estiloNota.colorPrincipal
+                                                    color = estiloActivo.colorPrincipal
                                                 )
+                                                Text(objetivoActivo.titulo, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                             }
 
                                             IconButton(
                                                 onClick = {
-                                                    if (estaHablando) {
-                                                        viewModel.detenerAudio()
-                                                    } else {
-                                                        viewModel.reproducirAudio(
-                                                            "En ${nota.nombreAsignatura}, evaluación ${nota.tituloEvaluacion}, tu nota es ${String.format(java.util.Locale.US, "%.1f", nota.calificacion)}. Comentario de tu profesor: ${nota.retroalimentacion}"
-                                                        )
-                                                    }
+                                                    if (estaHablando) viewModel.detenerAudio()
+                                                    else viewModel.reproducirAudio("${objetivoActivo.titulo}. ${objetivoActivo.descripcion}. Pregunta: ${objetivoActivo.pregunta}")
                                                 }
                                             ) {
                                                 Icon(
                                                     imageVector = if (estaHablando) Icons.Default.Stop else Icons.Default.VolumeUp,
-                                                    contentDescription = "Escuchar nota en voz alta",
-                                                    tint = estiloNota.colorPrincipal,
-                                                    modifier = Modifier.size(28.dp)
+                                                    contentDescription = "Escuchar lectura",
+                                                    tint = estiloActivo.colorPrincipal,
+                                                    modifier = Modifier.size(32.dp)
                                                 )
                                             }
                                         }
-
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = nota.tituloEvaluacion,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold
-                                        )
-
                                         Spacer(modifier = Modifier.height(8.dp))
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = etiquetaLogro,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = colorNota
-                                            )
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .background(colorNota)
-                                                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                                        Text(objetivoActivo.descripcion, style = MaterialTheme.typography.bodyLarge)
+                                    }
+                                }
+
+                                Card(
+                                    shape = RoundedCornerShape(16.dp),
+                                    border = BorderStroke(1.dp, estiloActivo.colorBorde),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(16.dp)) {
+                                        Text("🎯 Desafío Interactivo:", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(objetivoActivo.pregunta, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                                        Spacer(modifier = Modifier.height(12.dp))
+
+                                        val opcionesOriginales = remember(objetivoActivo.id) {
+                                            objetivoActivo.opciones.split(",")
+                                                .mapIndexed { idx, texto -> idx to texto.trim() }
+                                                .shuffled()
+                                        }
+                                        opcionesOriginales.forEachIndexed { visualIdx, (indiceOriginal, opcion) ->
+                                            val esSeleccionada = respuestaSeleccionada == visualIdx
+                                            OutlinedButton(
+                                                onClick = {
+                                                    respuestaSeleccionada = visualIdx
+                                                    viewModel.responderPregunta(indiceOriginal, objetivoActivo, usuarioActual) { acierto ->
+                                                        mensajeResultado = if (acierto) {
+                                                            "¡CORRECTO! 🎉 Ganaste +1 estrella guardada en tu cuenta."
+                                                        } else {
+                                                            "¡Casi! 💡 Escucha otra vez el cuento con el parlante 🔊 e inténtalo de nuevo."
+                                                        }
+                                                    }
+                                                },
+                                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                                shape = RoundedCornerShape(12.dp),
+                                                colors = if (esSeleccionada) {
+                                                    ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                                                } else ButtonDefaults.outlinedButtonColors()
                                             ) {
-                                                Text(
-                                                    text = "Nota: ${String.format(java.util.Locale.US, "%.1f", nota.calificacion)}",
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color.White,
-                                                    style = MaterialTheme.typography.titleMedium
-                                                )
+                                                Text(opcion, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                                             }
                                         }
 
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        HorizontalDivider(color = estiloNota.colorBorde.copy(alpha = 0.5f))
-                                        Spacer(modifier = Modifier.height(8.dp))
-
-                                        Text(
-                                            text = "Prof. Mario Silva:",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Text(
-                                            text = nota.retroalimentacion,
-                                            style = MaterialTheme.typography.bodyMedium
-                                        )
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = "Fecha: ${nota.fecha}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.outline
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                "Mis Logros" -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(padding)
-                            .verticalScroll(rememberScrollState())
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(
-                                    imageVector = Icons.Default.Star,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(56.dp)
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = "⭐ $estrellasGanadas Estrellas Ganadas",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "¡Excelente dedicación en tus lecturas, $nombreAlumno!",
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            }
-                        }
-
-                        Card(
-                            shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    text = "Medallas de 2° Básico",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("📖 Lectura con Voz (TTS):")
-                                    Text("¡Medalla de Oro! 🥇", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("🎯 Desafíos Respondidos:")
-                                    Text("${objetivos.size} misiones", fontWeight = FontWeight.Bold)
-                                }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("📳 Respuesta Háptica:")
-                                    Text("Activa", fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-
-                        Button(
-                            onClick = { seccionActual = "Misiones" },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Volver a Mis Misiones de Aprendizaje")
-                        }
-                    }
-                }
-
-                "Mi Perfil" -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(padding)
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        AvatarConLapizPerfil(
-                            fotoUri = usuarioActual?.fotoPerfilUri,
-                            onFotoCambiada = { uri ->
-                                onActualizarFoto?.invoke(uri?.toString())
-                            },
-                            tamano = 96.dp,
-                            iconoPorDefecto = Icons.Default.School
-                        )
-
-                        Text(
-                            text = nombreAlumno,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Estudiante • 2° Básico A",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-
-                        Card(
-                            shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(text = "Ficha del Alumno", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                                HorizontalDivider()
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Escuela:", color = MaterialTheme.colorScheme.outline)
-                                    Text("Escuela Marcela Paz", fontWeight = FontWeight.Medium)
-                                }
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Profesor Jefe:", color = MaterialTheme.colorScheme.outline)
-                                    Text("Prof. Mario Silva", fontWeight = FontWeight.Medium)
-                                }
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Estrellas Acumuladas:", color = MaterialTheme.colorScheme.outline)
-                                    Text("⭐ $estrellasGanadas", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.weight(1f))
-
-                        OutlinedButton(
-                            onClick = {
-                                viewModel.detenerAudio()
-                                alCerrarSesion()
-                            },
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Cerrar Sesión")
-                        }
-                    }
-                }
-
-                else -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(padding)
-                            .verticalScroll(rememberScrollState())
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        Text(
-                            text = "Elige tu Misión de Aprendizaje:",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-
-                        if (objetivos.isNotEmpty()) {
-                            ScrollableTabRow(
-                                selectedTabIndex = indiceObjetivoActual.coerceIn(0, objetivos.size - 1),
-                                edgePadding = 0.dp
-                            ) {
-                                objetivos.forEachIndexed { idx, obj ->
-                                    val estiloTab = com.example.mpaz_pro.ui.theme.ColoresAsignatura.obtenerEstilo(obj.idAsignatura)
-                                    Tab(
-                                        selected = indiceObjetivoActual == idx,
-                                        onClick = {
-                                            viewModel.detenerAudio()
-                                            indiceObjetivoActual = idx
-                                            respuestaSeleccionada = null
-                                            mensajeResultado = null
-                                        },
-                                        text = {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text(estiloTab.emoji)
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text(
-                                                    text = "${obj.codigo}: ${estiloTab.nombreCorto}",
-                                                    fontWeight = if (indiceObjetivoActual == idx) FontWeight.Bold else FontWeight.Normal,
-                                                    color = if (indiceObjetivoActual == idx) estiloTab.colorPrincipal else MaterialTheme.colorScheme.onSurface
-                                                )
-                                            }
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        if (objetivoActivo == null) {
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Box(modifier = Modifier.padding(24.dp), contentAlignment = Alignment.Center) {
-                                    Text("No hay misiones asignadas en este momento.")
-                                }
-                            }
-                        } else {
-                            val estiloActivo = com.example.mpaz_pro.ui.theme.ColoresAsignatura.obtenerEstilo(objetivoActivo.idAsignatura)
-
-                            Card(
-                                shape = RoundedCornerShape(16.dp),
-                                border = androidx.compose.foundation.BorderStroke(2.dp, estiloActivo.colorBorde),
-                                colors = CardDefaults.cardColors(containerColor = estiloActivo.colorFondo),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.padding(16.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "${estiloActivo.emoji} ${objetivoActivo.nombreAsignatura} • 2° Básico",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = estiloActivo.colorPrincipal
-                                            )
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            Text(
-                                                text = objetivoActivo.titulo,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-
-                                        IconButton(
-                                            onClick = {
-                                                if (estaHablando) {
-                                                    viewModel.detenerAudio()
-                                                } else {
-                                                    viewModel.reproducirAudio("${objetivoActivo.titulo}. ${objetivoActivo.descripcion}. Pregunta: ${objetivoActivo.pregunta}")
-                                                }
-                                            }
-                                        ) {
-                                            Icon(
-                                                imageVector = if (estaHablando) Icons.Default.Stop else Icons.Default.VolumeUp,
-                                                contentDescription = "Escuchar en voz alta",
-                                                tint = estiloActivo.colorPrincipal,
-                                                modifier = Modifier.size(32.dp)
-                                            )
-                                        }
-                                    }
-
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Text(
-                                        text = objetivoActivo.descripcion,
-                                        style = MaterialTheme.typography.bodyLarge
-                                    )
-                                }
-                            }
-
-                            Card(
-                                shape = RoundedCornerShape(16.dp),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, estiloActivo.colorBorde),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.padding(16.dp)) {
-                                    Text(
-                                        text = "🎯 Desafío Interactivo:",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = objetivoActivo.pregunta,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-
-                                    Spacer(modifier = Modifier.height(12.dp))
-
-                                    val listaOpciones = objetivoActivo.opciones.split(",").map { it.trim() }
-
-                                    listaOpciones.forEachIndexed { opIdx, opcion ->
-                                        val esSeleccionada = respuestaSeleccionada == opIdx
-                                        OutlinedButton(
-                                            onClick = {
-                                                respuestaSeleccionada = opIdx
-                                                viewModel.responderPregunta(opIdx, objetivoActivo) { acierto ->
-                                                    if (acierto) {
-                                                        estrellasGanadas += 1
-                                                        mensajeResultado = "¡CORRECTO! 🎉 Sumaste +1 estrella ⭐ (Tienes $estrellasGanadas)"
-                                                    } else {
-                                                        mensajeResultado = "¡Casi! 💡 Vuelve a escuchar la lectura con el botón de voz 🔊 e inténtalo de nuevo."
+                                        AnimatedVisibility(visible = mensajeResultado != null) {
+                                            Column(modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                                                Card(
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    colors = CardDefaults.cardColors(
+                                                        containerColor = if (mensajeResultado?.contains("CORRECTO") == true)
+                                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                                        else MaterialTheme.colorScheme.surfaceVariant
+                                                    ),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                        Text(if (mensajeResultado?.contains("CORRECTO") == true) "🌟" else "💡")
+                                                        Spacer(modifier = Modifier.width(8.dp))
+                                                        Text(mensajeResultado ?: "", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                                                     }
                                                 }
-                                            },
-                                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                            shape = RoundedCornerShape(12.dp),
-                                            colors = if (esSeleccionada) {
-                                                ButtonDefaults.outlinedButtonColors(
-                                                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                                                )
-                                            } else ButtonDefaults.outlinedButtonColors()
-                                        ) {
-                                            Text(
-                                                text = opcion,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                        }
-                                    }
 
-                                    AnimatedVisibility(visible = mensajeResultado != null) {
-                                        Card(
-                                            shape = RoundedCornerShape(12.dp),
-                                            colors = CardDefaults.cardColors(
-                                                containerColor = if (mensajeResultado?.contains("CORRECTO") == true)
-                                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                                                else
-                                                    MaterialTheme.colorScheme.surfaceVariant
-                                            ),
-                                            modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(12.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(if (mensajeResultado?.contains("CORRECTO") == true) "🌟" else "💡")
-                                                Spacer(modifier = Modifier.width(8.dp))
-                                                Text(
-                                                    text = mensajeResultado ?: "",
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = FontWeight.Bold
-                                                )
+                                                if (mensajeResultado?.contains("CORRECTO") == true && misionesDisponibles.size > 1) {
+                                                    Spacer(modifier = Modifier.height(8.dp))
+                                                    Button(
+                                                        onClick = { elegirMisionAleatoria(evitarId = objetivoActivo.id) },
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        Icon(Icons.Default.Casino, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                        Text("Siguiente desafío aleatorio")
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -681,6 +896,7 @@ fun PantallaEstudiante(
                             }
                         }
                     }
+                }
                 }
             }
         }

@@ -10,6 +10,20 @@ data class FormularioLoginErrores(
     val clave: String? = null
 )
 
+data class FormularioRegistroModel(
+    val usuario: String = "",
+    val nombreCompleto: String = "",
+    val clave: String = "",
+    val rol: String = "ESTUDIANTE",
+    val curso: String = "2° Básico A"
+)
+
+data class FormularioRegistroErrores(
+    val usuario: String? = null,
+    val nombreCompleto: String? = null,
+    val clave: String? = null
+)
+
 data class FormularioObjetivoModel(
     val idObjetivo: String = "",
     val idAsignatura: String = "lenguaje",
@@ -18,16 +32,20 @@ data class FormularioObjetivoModel(
     val titulo: String = "",
     val descripcion: String = "",
     val pregunta: String = "",
-    val opciones: String = "",
+    val opcion1: String = "",
+    val opcion2: String = "",
+    val opcion3: String = "",
     val indiceCorrecto: Int = 0,
-    val estado: String = "AUTORIZADO"
+    val estado: String = "AUTORIZADO",
+    val esEdicion: Boolean = false
 )
 
 data class FormularioObjetivoErrores(
     val codigo: String? = null,
     val titulo: String? = null,
     val descripcion: String? = null,
-    val pregunta: String? = null
+    val pregunta: String? = null,
+    val opciones: String? = null
 )
 
 data class FormularioObservacionModel(
@@ -48,7 +66,8 @@ data class FormularioNotaModel(
     val nombreAsignatura: String = "Lenguaje y Comunicación",
     val tituloEvaluacion: String = "",
     val calificacionTexto: String = "",
-    val retroalimentacion: String = ""
+    val retroalimentacion: String = "",
+    val esEdicion: Boolean = false
 )
 
 data class FormularioNotaErrores(

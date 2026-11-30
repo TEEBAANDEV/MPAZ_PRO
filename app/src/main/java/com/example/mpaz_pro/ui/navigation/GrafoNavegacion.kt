@@ -1,9 +1,12 @@
 package com.example.mpaz_pro.ui.navigation
 
+import android.net.Uri
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -22,6 +25,7 @@ fun GrafoNavegacion(
     modificador: Modifier = Modifier
 ) {
     val estadoAuth by autenticacionViewModel.estadoUi.collectAsState()
+    val contexto = LocalContext.current
 
     NavHost(
         navController = controladorNavegacion,
@@ -32,7 +36,7 @@ fun GrafoNavegacion(
             PantallaInicioSesion(
                 viewModel = autenticacionViewModel,
                 alIniciarSesionConExito = { rol ->
-                    when (rol) {
+                    when (rol.uppercase()) {
                         "UTP" -> controladorNavegacion.navigate(DestinoNavegacion.Utp.ruta) {
                             popUpTo(DestinoNavegacion.InicioSesion.ruta) { inclusive = true }
                         }
@@ -48,10 +52,16 @@ fun GrafoNavegacion(
         }
 
         composable(DestinoNavegacion.Utp.ruta) {
+            LaunchedEffect(estadoAuth.usuarioActual?.nombreUsuario) {
+                mpazViewModel.sincronizarDatosSegunRol("UTP", estadoAuth.usuarioActual?.nombreUsuario)
+            }
             PantallaUtp(
                 viewModel = mpazViewModel,
                 usuarioActual = estadoAuth.usuarioActual,
-                onActualizarFoto = { uri -> autenticacionViewModel.actualizarFotoPerfil(uri) },
+                onActualizarFoto = { uriStr ->
+                    val uri = uriStr?.let { Uri.parse(it) }
+                    autenticacionViewModel.subirFotoPerfilDesdeDispositivo(contexto, uri)
+                },
                 alCerrarSesion = {
                     autenticacionViewModel.cerrarSesion()
                     controladorNavegacion.navigate(DestinoNavegacion.InicioSesion.ruta) {
@@ -62,10 +72,16 @@ fun GrafoNavegacion(
         }
 
         composable(DestinoNavegacion.Docente.ruta) {
+            LaunchedEffect(estadoAuth.usuarioActual?.nombreUsuario) {
+                mpazViewModel.sincronizarDatosSegunRol("DOCENTE", estadoAuth.usuarioActual?.nombreUsuario)
+            }
             PantallaDocente(
                 viewModel = mpazViewModel,
                 usuarioActual = estadoAuth.usuarioActual,
-                onActualizarFoto = { uri -> autenticacionViewModel.actualizarFotoPerfil(uri) },
+                onActualizarFoto = { uriStr ->
+                    val uri = uriStr?.let { Uri.parse(it) }
+                    autenticacionViewModel.subirFotoPerfilDesdeDispositivo(contexto, uri)
+                },
                 alCerrarSesion = {
                     autenticacionViewModel.cerrarSesion()
                     controladorNavegacion.navigate(DestinoNavegacion.InicioSesion.ruta) {
@@ -76,10 +92,16 @@ fun GrafoNavegacion(
         }
 
         composable(DestinoNavegacion.Estudiante.ruta) {
+            LaunchedEffect(estadoAuth.usuarioActual?.nombreUsuario) {
+                mpazViewModel.sincronizarDatosSegunRol("ESTUDIANTE", estadoAuth.usuarioActual?.nombreUsuario)
+            }
             PantallaEstudiante(
                 usuarioActual = estadoAuth.usuarioActual,
                 viewModel = mpazViewModel,
-                onActualizarFoto = { uri -> autenticacionViewModel.actualizarFotoPerfil(uri) },
+                onActualizarFoto = { uriStr ->
+                    val uri = uriStr?.let { Uri.parse(it) }
+                    autenticacionViewModel.subirFotoPerfilDesdeDispositivo(contexto, uri)
+                },
                 alCerrarSesion = {
                     autenticacionViewModel.cerrarSesion()
                     controladorNavegacion.navigate(DestinoNavegacion.InicioSesion.ruta) {
