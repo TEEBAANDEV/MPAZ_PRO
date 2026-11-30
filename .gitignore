@@ -1,0 +1,8 @@
+.gradle/
+**/build/
+**/data/
+*.mv.db
+*.trace.db
+.idea/
+*.iml
+.DS_Store

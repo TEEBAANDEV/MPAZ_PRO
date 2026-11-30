@@ -1,0 +1,5 @@
+rootProject.name = 'mpaz-microservices'
+
+include 'auth-service'
+include 'curricular-service'
+include 'evaluaciones-service'

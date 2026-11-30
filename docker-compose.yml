@@ -1,0 +1,63 @@
+services:
+  api-gateway:
+    image: nginx:alpine
+    container_name: mpaz-gateway
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - auth-service
+      - curricular-service
+      - evaluaciones-service
+    restart: unless-stopped
+
+  auth-service:
+    build:
+      context: .
+      dockerfile: auth-service/Dockerfile
+    container_name: mpaz-auth-service
+    ports:
+      - "8081:8081"
+    environment:
+      - MPAZ_JWT_SECRET=MpazPro2026ClaveSecretaSuperSeguraParaJwtTokenDe256Bits
+      - SPRINGDOC_SWAGGER_UI_URLS_0_NAME=1. Auth y Usuarios (:8081)
+      - SPRINGDOC_SWAGGER_UI_URLS_0_URL=/v3/api-docs/auth
+      - SPRINGDOC_SWAGGER_UI_URLS_1_NAME=2. Curricular UTP (:8082)
+      - SPRINGDOC_SWAGGER_UI_URLS_1_URL=/v3/api-docs/curricular
+      - SPRINGDOC_SWAGGER_UI_URLS_2_NAME=3. Evaluaciones y Notas (:8083)
+      - SPRINGDOC_SWAGGER_UI_URLS_2_URL=/v3/api-docs/evaluaciones
+    volumes:
+      - auth_data:/app/data
+    restart: unless-stopped
+
+  curricular-service:
+    build:
+      context: .
+      dockerfile: curricular-service/Dockerfile
+    container_name: mpaz-curricular-service
+    ports:
+      - "8082:8082"
+    environment:
+      - MPAZ_JWT_SECRET=MpazPro2026ClaveSecretaSuperSeguraParaJwtTokenDe256Bits
+    volumes:
+      - curricular_data:/app/data
+    restart: unless-stopped
+
+  evaluaciones-service:
+    build:
+      context: .
+      dockerfile: evaluaciones-service/Dockerfile
+    container_name: mpaz-evaluaciones-service
+    ports:
+      - "8083:8083"
+    environment:
+      - MPAZ_JWT_SECRET=MpazPro2026ClaveSecretaSuperSeguraParaJwtTokenDe256Bits
+    volumes:
+      - evaluaciones_data:/app/data
+    restart: unless-stopped
+
+volumes:
+  auth_data:
+  curricular_data:
+  evaluaciones_data:
